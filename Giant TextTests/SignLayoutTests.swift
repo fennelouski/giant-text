@@ -4,7 +4,7 @@ import XCTest
 final class SignLayoutTests: XCTestCase {
     private func fit(_ text: String, _ size: CGSize, tracking: CGFloat = 0, animated: Bool = false) -> SignLayout {
         SignLayout.fit(SignLayoutInput(text: text, viewport: size, serif: false,
-            bold: true, italic: false, tracking: tracking, animated: animated))
+            bold: true, italic: false, tracking: tracking, animated: animated), budget: .seconds(1)) ?? SignLayout(lines: [], size: 0)
     }
 
     func testBalancedRowsAcrossViewportShapes() {
@@ -52,6 +52,37 @@ final class SignLayoutTests: XCTestCase {
         XCTAssertEqual(split.lines.joined(), sign)
         let longWord = String(repeating: "w", count: 38)
         XCTAssertEqual(fit(longWord + " to", viewport).lines, [longWord + " to"])
+    }
+
+    func testExpiredBudgetSkipsRefinement() {
+        let text = Array(repeating: "one two three 👩🏽‍🚀", count: 150).joined(separator: " ")
+        let input = SignLayoutInput(text: text, viewport: CGSize(width: 390, height: 840),
+            serif: false, bold: false, italic: false, tracking: 0, animated: false)
+        XCTAssertNil(SignLayout.fit(input, budget: .zero))
+    }
+
+    func testPastedTextUsesBoundedSearchAndPreservesContents() async throws {
+        let text = (0..<95).map { "word\($0) wide thin" }.joined(separator: " ")
+        let input = SignLayoutInput(text: text, viewport: CGSize(width: 390, height: 840),
+            serif: false, bold: false, italic: false, tracking: 0, animated: false)
+        let clock = ContinuousClock()
+        let start = clock.now
+        let result = try XCTUnwrap(SignLayout.fit(input))
+        XCTAssertEqual(result.lines.joined(separator: " "), text)
+        XCTAssertLessThan(start.duration(to: clock.now), .milliseconds(250))
+        let refined = await SignLayout.refine(input)
+        XCTAssertEqual(refined?.lines.joined(separator: " "), text)
+    }
+
+    func testCancelledLayoutCanStopBeforeSearch() async {
+        let input = SignLayoutInput(text: "this should not be laid out", viewport: CGSize(width: 390, height: 840),
+            serif: false, bold: false, italic: false, tracking: 0, animated: false)
+        let task = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return SignLayout.fit(input, budget: .seconds(1))
+        }
+        let result = await task.value
+        XCTAssertNil(result)
     }
 
     func testMeasuredGlyphWidthChangesSize() {

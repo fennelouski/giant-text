@@ -138,6 +138,28 @@ final class Giant_TextUITests: XCTestCase {
         XCTAssertTrue(keyboard.waitForExistence(timeout: 5), "Starting a message should open the editor")
     }
 
+    #if os(iOS)
+    @MainActor
+    func testLongSignKeepsEditorResponsive() {
+        let app = XCUIApplication()
+        let sign = Array(repeating: "Bring the wide blue notebook to the front desk", count: 21).joined(separator: " ")
+        app.launchArguments = ["--ss-text", sign]
+        app.launch()
+        let menu = app.buttons["OverflowMenu"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 5))
+        let clock = ContinuousClock()
+        let start = clock.now
+        menu.tap()
+        let edit = app.buttons["Edit Text"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 2))
+        edit.tap()
+        XCTAssertLessThan(start.duration(to: clock.now), .seconds(5))
+        let editor = app.textViews.firstMatch
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        XCTAssertEqual(editor.value as? String, sign)
+    }
+    #endif
+
     @MainActor
     func testOverflowHelpAndEditing() throws {
         exerciseOverflowHelpAndEditing()

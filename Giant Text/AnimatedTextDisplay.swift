@@ -21,7 +21,15 @@ struct AnimatedTextDisplay: View {
     var onFit: (CGFloat) -> Void = { _ in }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @State private var layout = SignLayout(lines: [], size: 1)
+    @State private var resolved: (SignLayoutInput, SignLayout)?
+    // Above this size a sign still displays normally, but does not schedule
+    // a separate set of main-thread animations for every character.
+    private let animationCharacterLimit = 120
+
+    private var canAnimate: Bool {
+        animation != .none && !reduceMotion && intensity > 0
+            && attributedText.string.utf16.count <= animationCharacterLimit
+    }
     @State private var characterAnimations: [CharacterAnimation] = []
     @State private var animationTimer: Timer?
     @State private var jitterTimers: [Timer] = []
@@ -29,16 +37,20 @@ struct AnimatedTextDisplay: View {
     
     var body: some View {
         GeometryReader { geometry in
-            let moving = animation != .none && !reduceMotion && intensity > 0
+            let moving = canAnimate
             let input = SignLayoutInput(
                 text: attributedText.string, viewport: geometry.size, serif: useSerifFont,
                 bold: isBold, italic: isItalicized, tracking: kerning, animated: moving
             )
-            let size = layout.size
+            let layout = resolved.flatMap { $0.0 == input ? $0.1 : nil }
+            let size = layout?.size ?? max(1, min(geometry.size.width, geometry.size.height) * 0.75)
             let tracking = kerning * size / 72
             let font = Font(SignLayout.font(size: size, serif: useSerifFont, bold: isBold, italic: isItalicized))
-            VStack(spacing: size * 0.10) {
-                ForEach(Array(layout.lines.enumerated()), id: \.offset) { row, value in
+            Group {
+              if let layout {
+                VStack(spacing: size * 0.10) {
+                  ForEach(layout.lines.indices, id: \.self) { row in
+                    let value = layout.lines[row]
                     if moving {
                         let characters = Array(value)
                         let offset = layout.lines.prefix(row).reduce(0) { $0 + $1.count }
@@ -60,7 +72,18 @@ struct AnimatedTextDisplay: View {
                             .lineLimit(1)
                             .fixedSize()
                     }
+                  }
                 }
+              } else {
+                // The system can wrap a single Text immediately while the
+                // worker is running. Never show a previous sign for a new input.
+                Text(input.text)
+                    .kerning(tracking)
+                    .multilineTextAlignment(.center)
+                    .minimumScaleFactor(0.001)
+                    .padding(.horizontal, geometry.size.width * 0.035)
+                    .padding(.vertical, geometry.size.height * 0.045)
+              }
             }
             .font(font)
             #if os(watchOS)
@@ -71,9 +94,12 @@ struct AnimatedTextDisplay: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipped(antialiased: isClippingEnabled)
             .allowsHitTesting(false)
-            .onChange(of: input, initial: true) { _, input in
-                let fitted = SignLayout.fit(input)
-                layout = fitted
+            .task(id: input) {
+                guard resolved?.0 != input else { return }
+                // Coalesce rapid edits and resize events before starting work.
+                do { try await Task.sleep(for: .milliseconds(30)) } catch { return }
+                guard let fitted = await SignLayout.refine(input), !Task.isCancelled else { return }
+                resolved = (input, fitted)
                 onFit(fitted.size)
             }
         }
@@ -124,15 +150,11 @@ struct AnimatedTextDisplay: View {
 
         isAnimationActive = false
 
-        // Immediately reset all character animations to default state
-        for i in characterAnimations.indices {
-            characterAnimations[i] = CharacterAnimation()
+        guard canAnimate else {
+            characterAnimations = []
+            return
         }
-
-        // Create fresh character animations array
         characterAnimations = Array(repeating: CharacterAnimation(), count: attributedText.string.count)
-
-        guard !reduceMotion, intensity > 0 else { return }
 
         // Start new animation based on current settings
         switch animation {
