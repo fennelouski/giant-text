@@ -18,6 +18,8 @@ class ContentViewActions {
     private let state: ContentViewState
     private let modelContext: ModelContext
     private var documents: [TextDocument]
+    private var pendingDocumentSave: Task<Void, Never>?
+    private var lastSavedText: NSAttributedString?
     
     init(state: ContentViewState, modelContext: ModelContext, documents: [TextDocument]) {
         self.state = state
@@ -50,6 +52,7 @@ class ContentViewActions {
         } else {
             state.attributedText = NSAttributedString(string: document.text)
         }
+        lastSavedText = state.attributedText
         // Initialize history with current text
         state.textHistory = [state.attributedText]
         state.currentHistoryIndex = 0
@@ -58,13 +61,29 @@ class ContentViewActions {
         saveTextForWidget(attributedText: state.attributedText)
     }
     
+    func scheduleEditingSave() {
+        pendingDocumentSave?.cancel()
+        pendingDocumentSave = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled, let self else { return }
+            self.updateDocument(attributedText: self.state.attributedText)
+        }
+    }
+
+    func flushEditingSave() {
+        updateDocument(attributedText: state.attributedText)
+    }
+
     func updateDocument(attributedText: NSAttributedString) {
-        guard let document = documents.first else { return }
+        pendingDocumentSave?.cancel()
+        pendingDocumentSave = nil
+        guard let document = documents.first, lastSavedText?.isEqual(to: attributedText) != true else { return }
         document.text = attributedText.string
         document.richTextData = try? attributedText.data(from: NSRange(location: 0, length: attributedText.length), documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf])
         document.lastModified = Date()
         do {
             try modelContext.save()
+            lastSavedText = attributedText
             state.persistenceError = nil
         } catch {
             state.persistenceError = error.localizedDescription

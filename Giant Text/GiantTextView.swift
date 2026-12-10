@@ -33,7 +33,6 @@ struct GiantTextView: View {
     let addToHistory: (NSAttributedString, NSAttributedString) -> Void
     @Environment(\.colorScheme) private var colorScheme
     @State private var isTextFieldFocused: Bool = false
-    @State private var selectedRange: NSRange = NSRange(location: 0, length: 0)
     var body: some View {
         ZStack {
             // Background
@@ -50,7 +49,6 @@ struct GiantTextView: View {
                 #if os(iOS) || os(tvOS) || os(visionOS)
                 RichTextEditor(
                     attributedText: $attributedText,
-                    selectedRange: $selectedRange,
                     isFocused: Binding(
                         get: { isTextFieldFocused },
                         set: { isTextFieldFocused = $0 }
@@ -75,9 +73,6 @@ struct GiantTextView: View {
                     updateDocument: updateDocument,
                     addToHistory: addToHistory
                 )
-                .onChange(of: selectedRange) { _, _ in
-                    // No longer need to update formatting state here
-                }
                 .onAppear {
                     // Only focus the text field if we're not showing the welcome screen
                     if !showingWelcomeView {

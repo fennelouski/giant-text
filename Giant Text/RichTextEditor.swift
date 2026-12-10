@@ -13,7 +13,6 @@ import UIKit
 #if os(tvOS)
 struct RichTextEditor: View {
     @Binding var attributedText: NSAttributedString
-    @Binding var selectedRange: NSRange
     @Binding var isFocused: Bool
     let colorScheme: ColorScheme
     let theme: ColorTheme
@@ -108,7 +107,6 @@ struct RichTextEditor: View {
 #elseif os(iOS) || os(watchOS) || os(visionOS)
 struct RichTextEditor: UIViewRepresentable {
     @Binding var attributedText: NSAttributedString
-    @Binding var selectedRange: NSRange
     @Binding var isFocused: Bool
     let colorScheme: ColorScheme
     let theme: ColorTheme
@@ -163,6 +161,7 @@ struct RichTextEditor: UIViewRepresentable {
         // Convert attributed text to plain text for editing
         let plainText = attributedText.string
         textView.text = plainText
+        textView.accessibilityIdentifier = "GiantTextEditor"
         textView.autocapitalizationType = .allCharacters
         
         // Set up input accessory view (visionOS has no input accessory views)
@@ -172,6 +171,7 @@ struct RichTextEditor: UIViewRepresentable {
 
         // Store reference to text view in coordinator
         context.coordinator.textView = textView
+        context.coordinator.updateAccessoryAppearance()
         
         return textView
     }
@@ -203,103 +203,87 @@ struct RichTextEditor: UIViewRepresentable {
     }
     
     func updateUIView(_ uiView: UITextView, context: Context) {
-        // Update text if it has changed
-        let currentText = uiView.text ?? ""
-        let newText = attributedText.string
-        if currentText != newText {
-            uiView.text = newText
+        let coordinator = context.coordinator
+        coordinator.parent = self
+
+        // UIKit owns the active composition. Never replace marked text while
+        // the keyboard is constructing characters (for example, with an IME).
+        if uiView.markedTextRange == nil && uiView.text != attributedText.string {
+            let previousSelection = uiView.selectedRange
+            uiView.text = attributedText.string
+            let length = attributedText.length
+            let start = min(previousSelection.location, length)
+            uiView.selectedRange = NSRange(location: start, length: min(previousSelection.length, length - start))
         }
 
-        // Always update font when useSerifFont changes or formatting state changes
         let newFont = createFontForCurrentState()
-        uiView.font = newFont
+        if uiView.font != newFont { uiView.font = newFont }
 
-        // Update text color to reflect theme and color scheme changes
-        uiView.textColor = UIColor(theme.textColor(for: colorScheme))
+        let newColor = UIColor(theme.textColor(for: colorScheme))
+        if uiView.textColor != newColor { uiView.textColor = newColor }
 
         if isFocused && !uiView.isFirstResponder {
             uiView.becomeFirstResponder()
-            context.coordinator.startFormattingCheckTimer()
         } else if !isFocused && uiView.isFirstResponder {
             uiView.resignFirstResponder()
-            context.coordinator.stopFormattingCheckTimer()
         }
 
-        // Update textView reference
-        context.coordinator.textView = uiView
-
-        // Update input accessory view to reflect current formatting state
-        context.coordinator.updateInputAccessoryView()
+        coordinator.updateAccessoryAppearance()
     }
-    
+
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
     }
     
     class Coordinator: NSObject, UITextViewDelegate {
         var parent: RichTextEditor
-        var textView: UITextView?
-        private var previousIsBold: Bool = false
-        private var previousIsItalicized: Bool = false
-        private var formattingCheckTimer: Timer?
-        
+        weak var textView: UITextView?
+        private weak var accessory: UIView?
+        private weak var animationButton: UIButton?
+        private weak var boldButton: UIButton?
+        private weak var italicButton: UIButton?
+        private var lastAppearance: AccessoryAppearance?
+
+        private struct AccessoryAppearance: Equatable {
+            var foreground: UIColor
+            var background: UIColor
+            var animation: TextAnimation
+            var bold: Bool
+            var italic: Bool
+        }
+
         init(_ parent: RichTextEditor) {
             self.parent = parent
-            self.previousIsBold = parent.isBold
-            self.previousIsItalicized = parent.isItalicized
             super.init()
         }
 
-        deinit {
-            formattingCheckTimer?.invalidate()
-        }
-
-        func startFormattingCheckTimer() {
-            // Only start timer if not already running
-            guard formattingCheckTimer == nil else { return }
-            formattingCheckTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
-                self?.checkFormattingStateChanges()
-            }
-        }
-
-        func stopFormattingCheckTimer() {
-            formattingCheckTimer?.invalidate()
-            formattingCheckTimer = nil
-        }
-        
         func textViewDidChange(_ textView: UITextView) {
-            // Get the new plain text
-            var plainText = textView.text ?? ""
-
-            // Enforce 500 character limit
-            let maxCharacters = 500
-            if plainText.count > maxCharacters {
-                plainText = String(plainText.prefix(maxCharacters))
-                textView.text = plainText
+            guard textView.markedTextRange == nil else { return }
+            let entered = textView.text ?? ""
+            let limited = String(entered.prefix(500))
+            if limited != entered {
+                let previousSelection = textView.selectedRange
+                textView.text = limited
+                let length = limited.utf16.count
+                let start = min(previousSelection.location, length)
+                textView.selectedRange = NSRange(location: start, length: min(previousSelection.length, length - start))
             }
+            updateBinding(with: limited)
+        }
 
-            // Create the appropriate font based on current formatting state and serif font setting
-            let font = parent.createFontForCurrentState()
-
-            // Create attributed string with the appropriate font
-            let attributedString = NSAttributedString(
-                string: plainText,
+        private func updateBinding(with text: String) {
+            let attributed = NSAttributedString(
+                string: text,
                 attributes: [
-                    .font: font,
+                    .font: parent.createFontForCurrentState(),
                     .foregroundColor: UIColor(parent.theme.textColor(for: parent.colorScheme))
                 ]
             )
-
-            // Use async to avoid modifying state during view update
-            DispatchQueue.main.async {
-                self.parent.attributedText = attributedString
+            if !parent.attributedText.isEqual(to: attributed) {
+                parent.attributedText = attributed
             }
         }
-        
-        func textViewDidChangeSelection(_ textView: UITextView) {
-            parent.selectedRange = textView.selectedRange
-        }
-        
+
         func createInputAccessoryView() -> UIView {
             // Create a custom container view instead of using UIToolbar
             let containerView = UIView()
@@ -330,16 +314,14 @@ struct RichTextEditor: UIViewRepresentable {
                 imageName: "bold",
                 accessibilityKey: "bold",
                 action: #selector(toggleBold),
-                tintColor: parent.isBold ? UIColor.systemBlue : UIColor(parent.theme.textColor(for: parent.colorScheme)),
-                isUnderlined: parent.isBold
+                tintColor: UIColor(parent.theme.textColor(for: parent.colorScheme))
             )
 
             let italicButton = createButton(
                 imageName: "italic",
                 accessibilityKey: "italic",
                 action: #selector(toggleItalic),
-                tintColor: parent.isItalicized ? UIColor.systemBlue : UIColor(parent.theme.textColor(for: parent.colorScheme)),
-                isUnderlined: parent.isItalicized
+                tintColor: UIColor(parent.theme.textColor(for: parent.colorScheme))
             )
             
             let clearButton = createButton(
@@ -376,75 +358,56 @@ struct RichTextEditor: UIViewRepresentable {
                 stackView.bottomAnchor.constraint(equalTo: containerView.bottomAnchor)
             ])
             
+            accessory = containerView
+            self.animationButton = animationButton
+            self.boldButton = boldButton
+            self.italicButton = italicButton
             return containerView
         }
         
-        private func createButton(imageName: String, accessibilityKey: String, action: Selector, tintColor: UIColor, isUnderlined: Bool = false) -> UIButton {
+        private func createButton(imageName: String, accessibilityKey: String, action: Selector, tintColor: UIColor) -> UIButton {
             let button = UIButton(type: .system)
             button.setImage(UIImage(systemName: imageName), for: .normal)
             button.accessibilityLabel = NSLocalizedString(accessibilityKey, comment: "Editor control")
             button.accessibilityIdentifier = accessibilityKey
-            if isUnderlined { button.accessibilityTraits.insert(.selected) }
             button.tintColor = tintColor
             button.addTarget(self, action: action, for: .touchUpInside)
             button.translatesAutoresizingMaskIntoConstraints = false
-            
-            // Add underline if specified
-            if isUnderlined {
-                let underline = UIView()
-                underline.backgroundColor = tintColor
-                underline.translatesAutoresizingMaskIntoConstraints = false
-                button.addSubview(underline)
-                
-                NSLayoutConstraint.activate([
-                    underline.leadingAnchor.constraint(equalTo: button.leadingAnchor, constant: 4),
-                    underline.trailingAnchor.constraint(equalTo: button.trailingAnchor, constant: -4),
-                    underline.bottomAnchor.constraint(equalTo: button.bottomAnchor, constant: -2),
-                    underline.heightAnchor.constraint(equalToConstant: 2)
-                ])
-            }
-            
-            // Set fixed size for consistent layout
             NSLayoutConstraint.activate([
                 button.widthAnchor.constraint(equalToConstant: 44),
                 button.heightAnchor.constraint(equalToConstant: 44)
             ])
-            
             return button
         }
-        
-        func updateInputAccessoryView() {
-            // Update previous state
-            previousIsBold = parent.isBold
-            previousIsItalicized = parent.isItalicized
-            
-            // Recreate the input accessory view to reflect the new state
+
+        func updateAccessoryAppearance() {
             #if !os(visionOS)
-            if let textView = textView {
-                textView.inputAccessoryView = createInputAccessoryView()
-                textView.reloadInputViews()
-            }
+            let appearance = AccessoryAppearance(
+                foreground: UIColor(parent.theme.textColor(for: parent.colorScheme)),
+                background: UIColor(parent.theme.backgroundColor(for: parent.colorScheme)).withAlphaComponent(0.95),
+                animation: parent.selectedAnimation,
+                bold: parent.isBold,
+                italic: parent.isItalicized
+            )
+            guard let accessory, lastAppearance != appearance else { return }
+            lastAppearance = appearance
+            accessory.backgroundColor = appearance.background
+            animationButton?.tintColor = appearance.foreground
+            animationButton?.accessibilityValue = NSLocalizedString(appearance.animation.rawValue, comment: "Selected animation")
+            updateFormatButton(boldButton, symbol: "bold", selected: appearance.bold, foreground: appearance.foreground)
+            updateFormatButton(italicButton, symbol: "italic", selected: appearance.italic, foreground: appearance.foreground)
             #endif
         }
-        
-        func forceInputAccessoryViewUpdate() {
-            updateInputAccessoryView()
+
+        private func updateFormatButton(_ button: UIButton?, symbol: String, selected: Bool, foreground: UIColor) {
+            guard let button else { return }
+            button.tintColor = selected ? .systemBlue : foreground
+            // Use a persistent toolbar; only button properties change.
+            button.setImage(UIImage(systemName: selected ? "\(symbol).underline" : symbol) ?? UIImage(systemName: symbol), for: .normal)
+            if selected { button.accessibilityTraits.insert(.selected) }
+            else { button.accessibilityTraits.remove(.selected) }
         }
-        
-        private func checkFormattingStateChanges() {
-            // Only check for changes if the text view is active
-            guard let textView = textView, textView.isFirstResponder else { return }
-            
-            let boldChanged = previousIsBold != parent.isBold
-            let italicChanged = previousIsItalicized != parent.isItalicized
-            
-            if boldChanged || italicChanged {
-                DispatchQueue.main.async {
-                    self.updateInputAccessoryView()
-                }
-            }
-        }
-        
+
         @objc func showAnimationMenu(_ sender: UIButton) {
             let alertController = UIAlertController(
                 title: NSLocalizedString("text_animation", comment: "Text animation menu title"),
@@ -482,62 +445,26 @@ struct RichTextEditor: UIViewRepresentable {
         }
         
         @objc func toggleBold() {
-            // Save current state to history before toggling
-            let oldText = parent.attributedText
-
-            // Simply toggle the bold state
-            DispatchQueue.main.async {
-                self.parent.isBold.toggle()
-                self.updateInputAccessoryView()
-
-                // Update the attributed text with new formatting
-                if let textView = self.textView {
-                    let newFont = self.parent.createFontForCurrentState()
-                    let newText = NSAttributedString(
-                        string: textView.text ?? "",
-                        attributes: [
-                            .font: newFont,
-                            .foregroundColor: UIColor(self.parent.theme.textColor(for: self.parent.colorScheme))
-                        ]
-                    )
-                    self.parent.attributedText = newText
-                    self.parent.addToHistory(oldText, newText)
-                    self.parent.updateDocument(newText)
-                }
-            }
+            parent.isBold.toggle()
+            if let textView, textView.markedTextRange == nil { textViewDidChange(textView) }
+            updateAccessoryAppearance()
         }
 
         @objc func toggleItalic() {
-            // Save current state to history before toggling
-            let oldText = parent.attributedText
-
-            // Simply toggle the italic state
-            DispatchQueue.main.async {
-                self.parent.isItalicized.toggle()
-                self.updateInputAccessoryView()
-
-                // Update the attributed text with new formatting
-                if let textView = self.textView {
-                    let newFont = self.parent.createFontForCurrentState()
-                    let newText = NSAttributedString(
-                        string: textView.text ?? "",
-                        attributes: [
-                            .font: newFont,
-                            .foregroundColor: UIColor(self.parent.theme.textColor(for: self.parent.colorScheme))
-                        ]
-                    )
-                    self.parent.attributedText = newText
-                    self.parent.addToHistory(oldText, newText)
-                    self.parent.updateDocument(newText)
-                }
-            }
+            parent.isItalicized.toggle()
+            if let textView, textView.markedTextRange == nil { textViewDidChange(textView) }
+            updateAccessoryAppearance()
         }
-        
+
         @objc func clearText() {
             parent.onClear()
         }
         
         @objc func doneEditing() {
+            if let textView, textView.markedTextRange != nil {
+                textView.unmarkText()
+                textViewDidChange(textView)
+            }
             parent.onDone()
         }
     }

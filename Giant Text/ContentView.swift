@@ -16,6 +16,7 @@ import AppKit
 
 struct ContentView: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorScheme) private var colorScheme
     @Query(sort: \TextDocument.lastModified, order: .reverse) private var documents: [TextDocument]
     
@@ -165,6 +166,9 @@ struct ContentView: View {
             .presentationDetents(optionsDetents)
             .presentationDragIndicator(.visible)
             #endif
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { actions?.flushEditingSave() }
         }
         .preferredColorScheme(state.appearanceMode.colorScheme)
         .sheet(isPresented: $state.showingHelp) {

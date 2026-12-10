@@ -140,6 +140,47 @@ final class Giant_TextUITests: XCTestCase {
 
     #if os(iOS)
     @MainActor
+    func testTypingAndFormattingKeepKeyboardResponsiveAndPersistText() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ss-text", "SEED SIGN", "-AppleLanguages", "(en)"]
+        app.launch()
+        let menu = app.buttons["OverflowMenu"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 5))
+        menu.tap()
+        app.buttons["Edit Text"].tap()
+
+        let editor = app.textViews["GiantTextEditor"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        let done = app.buttons["done_editing_accessibility"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        let firstBurst = "ABCDEF"
+        let clock = ContinuousClock()
+        let start = clock.now
+        editor.typeText(firstBurst)
+        XCTAssertLessThan(start.duration(to: clock.now), .seconds(9), "Typing must not stall the input session")
+        XCTAssertTrue((editor.value as? String)?.uppercased().contains(firstBurst) == true)
+
+        let bold = app.buttons["bold"]
+        XCTAssertTrue(bold.isHittable)
+        let selected = bold.isSelected
+        bold.tap()
+        XCTAssertNotEqual(bold.isSelected, selected)
+        XCTAssertTrue(done.isHittable)
+        editor.typeText("GHIJKL")
+        let edited = editor.value as? String ?? ""
+        XCTAssertTrue(edited.uppercased().contains("ABCDEFGHIJKL"), "Formatting must not reset the insertion point")
+        XCTAssertTrue(edited.contains("SEED SIGN"))
+        done.tap()
+        XCTAssertTrue(editor.waitForNonExistence(timeout: 5))
+
+        app.terminate()
+        app.launchArguments = ["-AppleLanguages", "(en)"]
+        app.launch()
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        XCTAssertEqual(editor.value as? String, edited, "Done must persist the latest typed text")
+    }
+
+    @MainActor
     func testLongSignKeepsEditorResponsive() {
         let app = XCUIApplication()
         let sign = Array(repeating: "Bring the wide blue notebook to the front desk", count: 21).joined(separator: " ")

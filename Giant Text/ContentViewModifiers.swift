@@ -17,8 +17,12 @@ extension View {
     ) -> some View {
         let view1 = self
             .onChange(of: state.attributedText) { oldValue, newValue in
-                actions.updateDocument(attributedText: newValue)
                 actions.addToHistory(oldValue: oldValue, newValue: newValue)
+                if state.isEditing { actions.scheduleEditingSave() }
+                else { actions.updateDocument(attributedText: newValue) }
+            }
+            .onChange(of: state.isEditing) { _, editing in
+                if !editing { actions.flushEditingSave() }
             }
         
         // Settings persistence lives in ContentViewState's property observers,
