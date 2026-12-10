@@ -431,27 +431,6 @@ struct OptionsMenuSheet: View {
                         RoundedRectangle(cornerRadius: 8)
                             .fill(backgroundColor)
                     )
-
-                    // Max lines picker
-                    VStack(alignment: .leading, spacing: 8) {
-                        settingsRowLayout {
-                            Text(LocalizationManager.maxLines)
-                                .foregroundColor(colorScheme == .dark ? .white : .black)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            Picker(LocalizationManager.maxLines, selection: $maxLines) {
-                                ForEach(1...5, id: \.self) { lines in
-                                    Text("\(lines)").tag(lines)
-                                }
-                            }
-                            .pickerStyle(.menu)
-                            .labelsHidden()
-                        }
-                    }
-                    .padding()
-                    .background(
-                        RoundedRectangle(cornerRadius: 8)
-                            .fill(backgroundColor)
-                    )
                 }
                 
                 actionButtons

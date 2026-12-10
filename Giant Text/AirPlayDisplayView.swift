@@ -26,7 +26,6 @@ struct AirPlayDisplayView: View {
                 if !state.attributedText.string.isEmpty {
                     AnimatedTextDisplay(
                         attributedText: state.attributedText,
-                        fontSize: state.fontSize,
                         colorScheme: colorScheme,
                         theme: state.currentTheme(),
                         animation: state.selectedAnimation,
@@ -35,8 +34,7 @@ struct AirPlayDisplayView: View {
                         useSerifFont: state.useSerifFont,
                         kerning: state.kerning,
                         isBold: state.isBold,
-                        isItalicized: state.isItalicized,
-                        maxLines: state.maxLines
+                        isItalicized: state.isItalicized
                     )
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(LocalizationManager.giantTextDisplay)

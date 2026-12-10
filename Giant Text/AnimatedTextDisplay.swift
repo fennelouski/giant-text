@@ -9,7 +9,6 @@ import SwiftUI
 
 struct AnimatedTextDisplay: View {
     let attributedText: NSAttributedString
-    let fontSize: CGFloat
     let colorScheme: ColorScheme
     let theme: ColorTheme
     let animation: TextAnimation
@@ -19,67 +18,64 @@ struct AnimatedTextDisplay: View {
     let kerning: Double
     let isBold: Bool
     let isItalicized: Bool
-    let maxLines: Int
+    var onFit: (CGFloat) -> Void = { _ in }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @State private var animationPhase: Double = 0
+    @State private var layout = SignLayout(lines: [], size: 1)
     @State private var characterAnimations: [CharacterAnimation] = []
     @State private var animationTimer: Timer?
     @State private var jitterTimers: [Timer] = []
     @State private var isAnimationActive: Bool = false
     
     var body: some View {
-        // Use consistent character-based rendering for ALL animations, including .none
         GeometryReader { geometry in
-            ZStack {
-                // Calculate line breaks based on available width
-                let lines = LineBreakCalculator.calculateLines(
-                    text: attributedText.string,
-                    fontSize: fontSize,
-                    useSerifFont: useSerifFont,
-                    isBold: isBold,
-                    availableWidth: geometry.size.width,
-                    maxLines: maxLines,
-                    kerning: kerning
-                )
-
-                // Calculate dynamic spacing based on available space
-                let totalTextHeight = CGFloat(lines.count) * fontSize
-                let remainingSpace = geometry.size.height - totalTextHeight
-                let lineSpacing: CGFloat = lines.count > 1 ? max(0, remainingSpace / CGFloat(lines.count + 1)) : 0
-
-                // Render lines in a VStack with spacing proportional to available space
-                VStack(spacing: lineSpacing) {
-                    ForEach(Array(lines.enumerated()), id: \.offset) { lineIndex, lineCharacters in
-                        HStack(spacing: kerning) {
-                            ForEach(Array(lineCharacters.enumerated()), id: \.offset) { charIndex, character in
-                                let globalIndex = calculateGlobalIndex(lineIndex: lineIndex, charIndex: charIndex, lines: lines)
-                                CharacterView(
-                                    character: character,
-                                    index: globalIndex,
-                                    totalCharacters: attributedText.string.count,
-                                    fontSize: fontSize,
-                                    colorScheme: colorScheme,
-                                    theme: theme,
-                                    animation: animation,
-                                    intensity: intensity,
-                                    characterAnimation: characterAnimations.indices.contains(globalIndex) ? characterAnimations[globalIndex] : CharacterAnimation(),
-                                    isClippingEnabled: isClippingEnabled,
-                                    useSerifFont: useSerifFont,
-                                    isBold: isBold,
-                                    isItalicized: isItalicized
-                                )
+            let moving = animation != .none && !reduceMotion && intensity > 0
+            let input = SignLayoutInput(
+                text: attributedText.string, viewport: geometry.size, serif: useSerifFont,
+                bold: isBold, italic: isItalicized, tracking: kerning, animated: moving
+            )
+            let size = layout.size
+            let tracking = kerning * size / 72
+            let font = Font(SignLayout.font(size: size, serif: useSerifFont, bold: isBold, italic: isItalicized))
+            VStack(spacing: size * 0.10) {
+                ForEach(Array(layout.lines.enumerated()), id: \.offset) { row, value in
+                    if moving {
+                        let characters = Array(value)
+                        let offset = layout.lines.prefix(row).reduce(0) { $0 + $1.count }
+                        HStack(spacing: tracking) {
+                            ForEach(characters.indices, id: \.self) { column in
+                                let index = offset + column
+                                Text(String(characters[column]))
+                                    .scaleEffect(effect(index).scale)
+                                    .offset(effect(index).offset)
+                                    .rotationEffect(.degrees(effect(index).rotation))
+                                    .fixedSize()
                             }
                         }
-                        .frame(maxWidth: .infinity)
+                    } else {
+                        // Shape the whole line: ligatures, joining scripts, and bidirectional
+                        // text are not preserved by an HStack of individual characters.
+                        Text(value)
+                            .kerning(tracking)
+                            .lineLimit(1)
+                            .fixedSize()
                     }
                 }
-                .padding(.vertical, lineSpacing)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            .font(font)
+            #if os(watchOS)
+            .foregroundStyle(.white)
+            #else
+            .foregroundStyle(theme.textColor(for: colorScheme))
+            #endif
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipped(antialiased: isClippingEnabled)
             .allowsHitTesting(false)
+            .onChange(of: input, initial: true) { _, input in
+                let fitted = SignLayout.fit(input)
+                layout = fitted
+                onFit(fitted.size)
+            }
         }
         .onAppear { setupCharacterAnimations() }
         .onChange(of: reduceMotion) { _, _ in setupCharacterAnimations() }
@@ -111,13 +107,8 @@ struct AnimatedTextDisplay: View {
         }
     }
     
-    private func calculateGlobalIndex(lineIndex: Int, charIndex: Int, lines: [[Character]]) -> Int {
-        var globalIndex = 0
-        for i in 0..<lineIndex {
-            globalIndex += lines[i].count
-        }
-        globalIndex += charIndex
-        return globalIndex
+    private func effect(_ index: Int) -> CharacterAnimation {
+        characterAnimations.indices.contains(index) ? characterAnimations[index] : CharacterAnimation()
     }
 
     private func setupCharacterAnimations() {
@@ -141,7 +132,7 @@ struct AnimatedTextDisplay: View {
         // Create fresh character animations array
         characterAnimations = Array(repeating: CharacterAnimation(), count: attributedText.string.count)
 
-        guard !reduceMotion else { return }
+        guard !reduceMotion, intensity > 0 else { return }
 
         // Start new animation based on current settings
         switch animation {
