@@ -7,6 +7,8 @@
 
 import XCTest
 
+#if !os(tvOS)
+
 final class Giant_TextUITests: XCTestCase {
 
     override func setUpWithError() throws {
@@ -281,3 +283,4 @@ final class Giant_TextUITests: XCTestCase {
         }
     }
 }
+#endif

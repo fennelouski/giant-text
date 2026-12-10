@@ -54,6 +54,11 @@ struct Giant_TextApp: App {
                 WindowPlacement(nil)
             }
         }
+        #elseif os(tvOS)
+        WindowGroup {
+            TVSignStudio()
+        }
+        .modelContainer(sharedModelContainer)
         #else
         WindowGroup {
             ContentView()
