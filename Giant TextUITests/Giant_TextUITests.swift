@@ -161,6 +161,11 @@ final class Giant_TextUITests: XCTestCase {
         XCTAssertTrue((editor.value as? String)?.uppercased().contains(firstBurst) == true)
 
         let bold = app.buttons["bold"]
+        let evidence = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        evidence.name = "After typing before Bold"
+        evidence.lifetime = .keepAlways
+        add(evidence)
+        print("BOLD exists=\(bold.exists) hittable=\(bold.isHittable) frame=\(bold.frame); keyboard=\(app.keyboards.firstMatch.frame); done=\(done.frame)")
         XCTAssertTrue(bold.isHittable)
         let selected = bold.isSelected
         bold.tap()
