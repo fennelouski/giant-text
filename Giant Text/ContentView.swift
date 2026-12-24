@@ -123,7 +123,7 @@ struct ContentView: View {
             .contentViewModifiers(state: state, actions: actions ?? ContentViewActions(state: state, modelContext: modelContext, documents: documents))
             .overlay(alignment: .topTrailing) {
                 #if !os(visionOS)
-                if !state.showingWelcomeView {
+                if state.isEditing && !state.showingWelcomeView {
                     overflowMenu
                     .buttonStyle(.bordered)
                     .padding()

@@ -239,7 +239,6 @@ struct RichTextEditor: UIViewRepresentable {
         var parent: RichTextEditor
         weak var textView: UITextView?
         private weak var accessory: UIView?
-        private weak var animationButton: UIButton?
         private weak var boldButton: UIButton?
         private weak var italicButton: UIButton?
         private var lastAppearance: AccessoryAppearance?
@@ -247,7 +246,6 @@ struct RichTextEditor: UIViewRepresentable {
         private struct AccessoryAppearance: Equatable {
             var foreground: UIColor
             var background: UIColor
-            var animation: TextAnimation
             var bold: Bool
             var italic: Bool
         }
@@ -301,15 +299,6 @@ struct RichTextEditor: UIViewRepresentable {
             stackView.translatesAutoresizingMaskIntoConstraints = false
             
             // Create buttons
-            let animationButton = createButton(
-                imageName: "play.circle.fill",
-                accessibilityKey: "text_animation",
-                action: #selector(showAnimationMenu(_:)),
-                tintColor: UIColor(parent.theme.textColor(for: parent.colorScheme))
-            )
-
-            animationButton.accessibilityValue = NSLocalizedString(parent.selectedAnimation.rawValue, comment: "Selected animation")
-
             let boldButton = createButton(
                 imageName: "bold",
                 accessibilityKey: "bold",
@@ -339,7 +328,6 @@ struct RichTextEditor: UIViewRepresentable {
             )
             
             // Add buttons to stack view
-            stackView.addArrangedSubview(animationButton)
             stackView.addArrangedSubview(boldButton)
             stackView.addArrangedSubview(italicButton)
             stackView.addArrangedSubview(UIView()) // Flexible space
@@ -359,7 +347,6 @@ struct RichTextEditor: UIViewRepresentable {
             ])
             
             accessory = containerView
-            self.animationButton = animationButton
             self.boldButton = boldButton
             self.italicButton = italicButton
             return containerView
@@ -385,15 +372,12 @@ struct RichTextEditor: UIViewRepresentable {
             let appearance = AccessoryAppearance(
                 foreground: UIColor(parent.theme.textColor(for: parent.colorScheme)),
                 background: UIColor(parent.theme.backgroundColor(for: parent.colorScheme)).withAlphaComponent(0.95),
-                animation: parent.selectedAnimation,
                 bold: parent.isBold,
                 italic: parent.isItalicized
             )
             guard let accessory, lastAppearance != appearance else { return }
             lastAppearance = appearance
             accessory.backgroundColor = appearance.background
-            animationButton?.tintColor = appearance.foreground
-            animationButton?.accessibilityValue = NSLocalizedString(appearance.animation.rawValue, comment: "Selected animation")
             updateFormatButton(boldButton, symbol: "bold", selected: appearance.bold, foreground: appearance.foreground)
             updateFormatButton(italicButton, symbol: "italic", selected: appearance.italic, foreground: appearance.foreground)
             #endif
@@ -408,42 +392,6 @@ struct RichTextEditor: UIViewRepresentable {
             else { button.accessibilityTraits.remove(.selected) }
         }
 
-        @objc func showAnimationMenu(_ sender: UIButton) {
-            let alertController = UIAlertController(
-                title: NSLocalizedString("text_animation", comment: "Text animation menu title"),
-                message: nil,
-                preferredStyle: .actionSheet
-            )
-            
-            for animation in TextAnimation.allCases {
-                let action = UIAlertAction(
-                    title: NSLocalizedString(animation.rawValue, comment: "Animation type"),
-                    style: .default
-                ) { _ in
-                    DispatchQueue.main.async { [weak self] in
-                        guard let self else { return }
-                        parent.selectedAnimation = animation
-                    }
-                }
-                alertController.addAction(action)
-            }
-            
-            let cancelAction = UIAlertAction(
-                title: NSLocalizedString("cancel", comment: "Cancel button"),
-                style: .cancel
-            )
-            alertController.addAction(cancelAction)
-            
-            alertController.popoverPresentationController?.sourceView = sender
-            alertController.popoverPresentationController?.sourceRect = sender.bounds
-
-            // Present the alert controller
-            if let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
-               let window = windowScene.windows.first {
-                window.rootViewController?.present(alertController, animated: true)
-            }
-        }
-        
         @objc func toggleBold() {
             parent.isBold.toggle()
             if let textView, textView.markedTextRange == nil { textViewDidChange(textView) }

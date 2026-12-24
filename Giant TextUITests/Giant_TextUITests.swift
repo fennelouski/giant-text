@@ -145,9 +145,9 @@ final class Giant_TextUITests: XCTestCase {
         app.launchArguments = ["--ss-text", "SEED SIGN", "-AppleLanguages", "(en)"]
         app.launch()
         let menu = app.buttons["OverflowMenu"]
+        XCTAssertTrue(menu.waitForNonExistence(timeout: 5))
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(menu.waitForExistence(timeout: 5))
-        menu.tap()
-        app.buttons["Edit Text"].tap()
 
         let editor = app.textViews["GiantTextEditor"]
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
@@ -187,13 +187,11 @@ final class Giant_TextUITests: XCTestCase {
         app.launchArguments = ["--ss-text", sign]
         app.launch()
         let menu = app.buttons["OverflowMenu"]
-        XCTAssertTrue(menu.waitForExistence(timeout: 5))
+        XCTAssertTrue(menu.waitForNonExistence(timeout: 5))
         let clock = ContinuousClock()
         let start = clock.now
-        menu.tap()
-        let edit = app.buttons["Edit Text"]
-        XCTAssertTrue(edit.waitForExistence(timeout: 2))
-        edit.tap()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(menu.waitForExistence(timeout: 5))
         XCTAssertLessThan(start.duration(to: clock.now), .seconds(5))
         let editor = app.textViews.firstMatch
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
@@ -218,17 +216,17 @@ final class Giant_TextUITests: XCTestCase {
         app.launch()
 
         let menu = app.buttons["OverflowMenu"]
-        XCTAssertTrue(menu.waitForExistence(timeout: 5))
-        XCTAssertFalse(menu.staticTexts["Options"].exists)
+        XCTAssertTrue(menu.waitForNonExistence(timeout: 5), "Display mode must not show controls")
         capture(app, name: "Display")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(menu.waitForExistence(timeout: 5), "Tap the sign to edit")
+        XCTAssertFalse(menu.staticTexts["Options"].exists)
         menu.tap()
         app.buttons["HelpMenuItem"].tap()
         XCTAssertTrue(app.staticTexts["Open editing actions, Settings, and Help."].waitForExistence(timeout: 5))
         capture(app, name: "Help")
         app.buttons["CloseHelpButton"].tap()
 
-        menu.tap()
-        app.buttons["Edit Text"].tap()
         let keyboardTip = app.buttons["Continue"]
         if keyboardTip.waitForExistence(timeout: 2) { keyboardTip.tap() }
         let done = app.buttons["done_editing_accessibility"]
@@ -236,12 +234,12 @@ final class Giant_TextUITests: XCTestCase {
         XCTAssertEqual(done.label, "Done editing")
         XCTAssertFalse(done.staticTexts["Done"].exists)
         capture(app, name: "Editor")
-        app.buttons["text_animation"].tap()
-        XCTAssertTrue(app.buttons["Bloom"].waitForExistence(timeout: 5))
-        app.buttons["None"].tap()
+        XCTAssertFalse(app.buttons["text_animation"].exists, "No redundant Play control in keyboard")
         done.tap()
+        XCTAssertTrue(menu.waitForNonExistence(timeout: 5))
         XCTAssertFalse(app.keyboards.firstMatch.exists)
-
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(menu.waitForExistence(timeout: 5))
         menu.tap()
         app.buttons["Settings"].tap()
         let help = app.buttons["SettingsHelpButton"]
