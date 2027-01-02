@@ -143,6 +143,31 @@ final class Giant_TextUITests: XCTestCase {
 
     #if os(iOS)
     @MainActor
+    func testTranslationPickerAndPasteRemainAvailable() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ss-text", "Hi", "-AppleLanguages", "(en)"]
+        app.launch()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        let editor = app.textViews["GiantTextEditor"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["PasteSignButton"].firstMatch.exists)
+        let translation = app.descendants(matching: .any)["TranslateSignButton"].firstMatch
+        XCTAssertTrue(translation.waitForExistence(timeout: 5))
+        XCTAssertTrue(translation.isHittable)
+        translation.press(forDuration: 0.7)
+        XCTAssertTrue(app.navigationBars["Languages"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["TranslationSourcePicker"].firstMatch.exists)
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS[c] %@", "uncertain")).firstMatch.exists)
+        app.buttons["Done"].tap()
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        XCTAssertEqual(editor.value as? String, "Hi")
+        let chooser = app.buttons["TranslationLanguagePickerButton"]
+        XCTAssertTrue(chooser.waitForExistence(timeout: 5))
+        chooser.tap()
+        XCTAssertTrue(app.navigationBars["Languages"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testDirectPasteButtonReplacesMultilineSignAndCanUndo() throws {
         // Only run this test in an isolated simulator. Do not copy fixture data
         // to the clipboard of a physical device or a user's regular simulator.

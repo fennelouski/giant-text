@@ -12,6 +12,7 @@ import UIKit
 
 struct GiantTextView: View {
     @Binding var attributedText: NSAttributedString
+    var presentationText: NSAttributedString? = nil
     @Binding var fontSize: CGFloat
     let availableSize: CGSize
     @Binding var isEditing: Bool
@@ -117,7 +118,7 @@ struct GiantTextView: View {
             } else {
                 // Text display mode with animations
                 AnimatedTextDisplay(
-                    attributedText: attributedText,
+                    attributedText: presentationText ?? attributedText,
                     colorScheme: colorScheme,
                     theme: theme,
                     animation: selectedAnimation,
@@ -133,10 +134,10 @@ struct GiantTextView: View {
                 )
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(LocalizationManager.giantTextDisplay)
-                .accessibilityValue(attributedText.string)
+                .accessibilityValue((presentationText ?? attributedText).string)
 
                 // Show "no text" label when there's no text in presentation mode
-                if attributedText.string.isEmpty {
+                if (presentationText ?? attributedText).string.isEmpty {
                     VStack {
                         HStack {
                             Spacer()

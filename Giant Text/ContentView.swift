@@ -10,6 +10,9 @@ import SwiftData
 #if os(iOS) || os(tvOS) || os(watchOS) || os(visionOS)
 import UIKit
 #endif
+#if os(iOS)
+import Translation
+#endif
 #if os(macOS)
 import AppKit
 #endif
@@ -22,6 +25,10 @@ struct ContentView: View {
     
     @State private var state = ContentViewState()
     @State private var actions: ContentViewActions?
+    #if os(iOS)
+    @State private var translation = GiantSignTranslation()
+    @State private var translationControlVisible = false
+    #endif
     #if os(visionOS)
     @Environment(\.openWindow) private var openWindow
     #endif
@@ -47,6 +54,7 @@ struct ContentView: View {
                 #if os(iOS)
                 MainContentView(
                     attributedText: $state.attributedText,
+                    presentationText: translation.preview.map { NSAttributedString(string: $0.text) },
                     fontSize: $state.fontSize,
                     availableSize: geometry.size,
                     isEditing: $state.isEditing,
@@ -123,19 +131,29 @@ struct ContentView: View {
             .contentViewModifiers(state: state, actions: actions ?? ContentViewActions(state: state, modelContext: modelContext, documents: documents))
             #if os(iOS)
             .overlay(alignment: .topLeading) {
-                if state.isEditing && !state.showingWelcomeView {
-                    // The system owns clipboard access and availability. No app-side
-                    // reads or paste permission prompts before this user action.
-                    PasteButton(payloadType: String.self) { strings in
-                        actions?.replaceSignWithPastedText(strings)
+                if !state.showingWelcomeView && (state.isEditing || translationControlVisible || translation.preview != nil || translation.busy) {
+                    HStack(spacing: 8) {
+                        if state.isEditing {
+                            // The system owns clipboard access and availability.
+                            PasteButton(payloadType: String.self) { strings in
+                                actions?.replaceSignWithPastedText(strings)
+                            }
+                            .labelStyle(.titleAndIcon)
+                            .controlSize(.large)
+                            .tint(state.currentTheme().textColor(for: colorScheme))
+                            .foregroundStyle(state.currentTheme().backgroundColor(for: colorScheme))
+                            .frame(minHeight: 44)
+                            .accessibilityIdentifier("PasteSignButton")
+                            .accessibilityHint("Replaces the sign with copied text. Undo restores the previous sign.")
+                        }
+                        translationToolbar
+                        if !state.isEditing && translation.preview == nil && !translation.busy {
+                            Button { translationControlVisible = false } label: {
+                                Image(systemName: "xmark").frame(width: 44, height: 44)
+                            }
+                            .accessibilityLabel("Hide translation control")
+                        }
                     }
-                    .labelStyle(.titleAndIcon)
-                    .controlSize(.large)
-                    .tint(state.currentTheme().textColor(for: colorScheme))
-                    .foregroundStyle(state.currentTheme().backgroundColor(for: colorScheme))
-                    .frame(minHeight: 44)
-                    .accessibilityIdentifier("PasteSignButton")
-                    .accessibilityHint("Replaces the sign with copied text. Undo restores the previous sign.")
                     .padding()
                 }
             }
@@ -151,6 +169,28 @@ struct ContentView: View {
             }
         }
         .contentViewPlatformModifiers(state: state, actions: actions ?? ContentViewActions(state: state, modelContext: modelContext, documents: documents))
+        #if os(iOS)
+        .translationTask(translation.configuration) { [request = translation.request] session in
+            await translation.completeExplicit(session: session, for: request)
+        }
+        .onChange(of: state.attributedText) { _, value in translation.updateOriginal(value.string) }
+        .onChange(of: state.isEditing) { _, editing in if editing { translation.restore() } }
+        .onChange(of: translation.preview) { _, preview in
+            if preview != nil { state.isEditing = false; translationControlVisible = true }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { translation.resume() }
+            else if phase == .background { translation.suspend() }
+        }
+        .sheet(isPresented: $translation.showingPicker) {
+            SignLanguagePicker(translation: translation)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
+        .alert("Translation", isPresented: Binding(get: { translation.error != nil }, set: { if !$0 { translation.error = nil } })) {
+            Button("OK", role: .cancel) { translation.error = nil }
+        } message: { Text(translation.error ?? "") }
+        #endif
         #if os(iOS)
         .statusBarHidden(!state.isEditing)
         .modifier(HomeIndicatorModifier(isEditing: state.isEditing))
@@ -253,8 +293,53 @@ struct ContentView: View {
             #if DEBUG
             applyScreenshotArgumentsIfNeeded()
             #endif
+            #if os(iOS)
+            translation.updateOriginal(state.attributedText.string)
+            #endif
         }
     }
+
+    #if os(iOS)
+    private var translationToolbar: some View {
+        HStack(spacing: 0) {
+            HStack(spacing: 5) {
+                if translation.busy { ProgressView().tint(state.currentTheme().backgroundColor(for: colorScheme)) }
+                else { Text(GiantSignTranslation.flag(translation.preview?.target ?? translation.target)) }
+                Text(translation.preview != nil ? "Original" : "Translate")
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 12)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+            // Exclusive gesture recognition means the long press cannot also translate.
+            .gesture(LongPressGesture(minimumDuration: 0.45).exclusively(before: TapGesture()).onEnded { result in
+                switch result {
+                case .first: translation.showPicker()
+                case .second: translation.toggle()
+                }
+            })
+            .accessibilityElement(children: .ignore)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityLabel(translation.preview != nil ? "Restore original sign" : "Translate to \(GiantSignTranslation.name(translation.target))")
+            .accessibilityHint("Touch and hold to choose a language. Tap again to restore the original.")
+            .accessibilityIdentifier("TranslateSignButton")
+            .accessibilityAction { translation.toggle() }
+            .accessibilityAction(named: Text("Choose language")) { translation.showPicker() }
+            Divider().frame(height: 22).overlay(state.currentTheme().backgroundColor(for: colorScheme).opacity(0.65))
+            Button { translation.showPicker() } label: {
+                Image(systemName: "chevron.down")
+                    .font(.caption.weight(.bold))
+                    .frame(width: 44, height: 44)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Choose translation language")
+            .accessibilityIdentifier("TranslationLanguagePickerButton")
+        }
+        .foregroundStyle(state.currentTheme().backgroundColor(for: colorScheme))
+        .background(state.currentTheme().textColor(for: colorScheme), in: Capsule())
+    }
+    #endif
 
     private var overflowMenu: some View {
         Menu {

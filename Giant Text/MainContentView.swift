@@ -9,6 +9,7 @@ import SwiftUI
 
 struct MainContentView: View {
     @Binding var attributedText: NSAttributedString
+    var presentationText: NSAttributedString? = nil
     @Binding var fontSize: CGFloat
     let availableSize: CGSize
     @Binding var isEditing: Bool
@@ -35,6 +36,7 @@ struct MainContentView: View {
         iPhoneLandscapeWrapper(isEditing: isEditing, deviceOrientation: deviceOrientation, rotation: textRotation) {
             GiantTextView(
                 attributedText: $attributedText,
+                presentationText: presentationText,
                 fontSize: $fontSize,
                 availableSize: availableSize,
                 isEditing: $isEditing,
