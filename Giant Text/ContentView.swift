@@ -121,6 +121,25 @@ struct ContentView: View {
             .contentViewBackgroundModifiers(theme: state.currentTheme(), colorScheme: colorScheme)
             .contentViewOverlayModifiers(state: state, actions: actions ?? ContentViewActions(state: state, modelContext: modelContext, documents: documents))
             .contentViewModifiers(state: state, actions: actions ?? ContentViewActions(state: state, modelContext: modelContext, documents: documents))
+            #if os(iOS)
+            .overlay(alignment: .topLeading) {
+                if state.isEditing && !state.showingWelcomeView {
+                    // The system owns clipboard access and availability. No app-side
+                    // reads or paste permission prompts before this user action.
+                    PasteButton(payloadType: String.self) { strings in
+                        actions?.replaceSignWithPastedText(strings)
+                    }
+                    .labelStyle(.titleAndIcon)
+                    .controlSize(.large)
+                    .tint(state.currentTheme().textColor(for: colorScheme))
+                    .foregroundStyle(state.currentTheme().backgroundColor(for: colorScheme))
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("PasteSignButton")
+                    .accessibilityHint("Replaces the sign with copied text. Undo restores the previous sign.")
+                    .padding()
+                }
+            }
+            #endif
             .overlay(alignment: .topTrailing) {
                 #if !os(visionOS)
                 if state.isEditing && !state.showingWelcomeView {

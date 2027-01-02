@@ -6,6 +6,9 @@
 //
 
 import XCTest
+#if os(iOS)
+import UIKit
+#endif
 
 #if !os(tvOS)
 
@@ -139,6 +142,36 @@ final class Giant_TextUITests: XCTestCase {
     }
 
     #if os(iOS)
+    @MainActor
+    func testDirectPasteButtonReplacesMultilineSignAndCanUndo() throws {
+        // Only run this test in an isolated simulator. Do not copy fixture data
+        // to the clipboard of a physical device or a user's regular simulator.
+        #if targetEnvironment(simulator)
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"]?.hasPrefix("Giant Paste QA") == true, "Run on a disposable Giant Paste QA simulator only")
+        let pasted = "0012\n34 56\n\n789\n"
+        UIPasteboard.general.string = pasted
+        let app = XCUIApplication()
+        app.launchArguments = ["--ss-text", "ORIGINAL SIGN", "-AppleLanguages", "(en)"]
+        app.launch()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        let editor = app.textViews["GiantTextEditor"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        let paste = app.descendants(matching: .any)["PasteSignButton"].firstMatch
+        XCTAssertTrue(paste.waitForExistence(timeout: 5))
+        XCTAssertTrue(paste.isHittable)
+        XCTAssertTrue(paste.isEnabled)
+        paste.tap()
+        let exactText = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", pasted), object: editor)
+        XCTAssertEqual(XCTWaiter.wait(for: [exactText], timeout: 5), .completed)
+        paste.tap()
+        XCTAssertEqual(editor.value as? String, pasted)
+        let menu = app.buttons["OverflowMenu"]
+        menu.tap()
+        app.buttons["Undo"].tap()
+        XCTAssertEqual(editor.value as? String, "ORIGINAL SIGN")
+        #endif
+    }
+
     @MainActor
     func testTypingAndFormattingKeepKeyboardResponsiveAndPersistText() {
         let app = XCUIApplication()

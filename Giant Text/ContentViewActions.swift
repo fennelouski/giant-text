@@ -147,6 +147,20 @@ class ContentViewActions {
     }
     
     // MARK: - UI Actions
+    #if os(iOS)
+    /// A native PasteButton supplies already-authorized text. Replace the whole
+    /// sign, not an arbitrary caret selection, and record a single undo step.
+    func replaceSignWithPastedText(_ strings: [String]) {
+        let text = strings.joined(separator: "\n")
+        guard !text.isEmpty, text != state.attributedText.string else { return }
+        let oldText = state.attributedText
+        let newText = NSAttributedString(string: text)
+        state.attributedText = newText
+        addToHistory(oldValue: oldText, newValue: newText)
+        updateDocument(attributedText: newText)
+    }
+    #endif
+
     func handleTapToEdit() {
         state.isEditing.toggle()
     }

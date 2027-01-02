@@ -6,6 +6,7 @@
 //
 
 import XCTest
+import SwiftData
 @testable import Giant_Text
 
 final class Giant_TextTests: XCTestCase {
@@ -17,6 +18,32 @@ final class Giant_TextTests: XCTestCase {
     override func tearDownWithError() throws {
         // Put teardown code here. This method is called after the invocation of each test method in the class.
     }
+
+    #if os(iOS)
+    @MainActor
+    func testDirectPastePreservesMultilineTextAndUndo() throws {
+        let container = try ModelContainer(for: TextDocument.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let doc = TextDocument()
+        doc.text = "ORIGINAL"
+        container.mainContext.insert(doc)
+        let state = ContentViewState()
+        let actions = ContentViewActions(state: state, modelContext: container.mainContext, documents: [doc])
+        actions.loadDocument()
+        let pasted = "0012\n34 56\n\n789\n"
+        actions.replaceSignWithPastedText([pasted])
+        XCTAssertEqual(state.attributedText.string, pasted)
+        XCTAssertEqual(doc.text, pasted)
+        XCTAssertEqual(state.textHistory.count, 2)
+        actions.replaceSignWithPastedText([pasted])
+        actions.replaceSignWithPastedText([])
+        actions.replaceSignWithPastedText([""])
+        XCTAssertEqual(state.textHistory.count, 2)
+        XCTAssertEqual(doc.text, pasted)
+        actions.undoLastChange()
+        XCTAssertEqual(doc.text, "ORIGINAL")
+        XCTAssertEqual(state.attributedText.string, "ORIGINAL")
+    }
+    #endif
 
     func testWelcomeScreenTouchHandling() throws {
         // Test that the welcome screen touch handling logic works correctly
